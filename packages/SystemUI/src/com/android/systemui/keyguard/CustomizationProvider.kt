@@ -29,6 +29,8 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.android.app.tracing.coroutines.runBlockingTraced as runBlocking
 import com.android.systemui.application.ContentProviderContextAvailableCallback
@@ -44,6 +46,9 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 
 class CustomizationProvider : ContentProvider(), ContentProviderContextInitializer {
+
+    @Inject lateinit var widgetEditor: Lazy<com.android.systemui.communal.widgets.EditWidgetsActivityStarter>
+    @Inject lateinit var communalSettings: Lazy<com.android.systemui.communal.domain.interactor.CommunalSettingsInteractor>
 
     @Inject lateinit var interactor: Lazy<KeyguardQuickAffordanceInteractor>
     @Inject lateinit var shadeModeInteractor: Lazy<ShadeModeInteractor>
@@ -183,6 +188,22 @@ class CustomizationProvider : ContentProvider(), ContentProviderContextInitializ
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "supports_widget_editor" || method == "open_widget_editor") {
+            requireContext().enforceCallingPermission(
+                android.Manifest.permission.CUSTOMIZE_SYSTEM_UI,
+                "Widget customization requires CUSTOMIZE_SYSTEM_UI",
+            )
+            val available = ::communalSettings.isInitialized &&
+                communalSettings.get().isCommunalEnabled.value
+            if (method == "open_widget_editor" && available) {
+                Handler(Looper.getMainLooper()).post {
+                    if (communalSettings.get().isCommunalEnabled.value) {
+                        widgetEditor.get().startActivity(shouldOpenWidgetPickerOnStart = true)
+                    }
+                }
+            }
+            return Bundle().apply { putBoolean("available", available) }
+        }
         return if (
             requireContext()
                 .checkPermission(
